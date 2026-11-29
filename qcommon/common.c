@@ -1466,7 +1466,12 @@ void Qcommon_Init (int argc, char **argv)
 	CL_Init ();
 
 	// add + commands from command line
+#ifdef __PS2__
+	extern int ps2_user_commands;
+	if (!Cbuf_AddLateCommands () || !ps2_user_commands)
+#else
 	if (!Cbuf_AddLateCommands ())
+#endif
 	{	// if the user didn't give any commands, run default action
 		if (!dedicated->value)
 			Cbuf_AddText ("d1\n");

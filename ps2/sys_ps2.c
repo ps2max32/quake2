@@ -70,8 +70,8 @@ int Sys_Milliseconds(void) {
 }
 
 /* ---- the hunk: as much as asked for (virtual memory: the pages not
-   used are never touched, as Linux's mmap), Hunk_End gives the rest back
-   (realloc to the size used, in place) ---------------------------------- */
+   used are never touched, as Linux's mmap), each allocation zeroed,
+   Hunk_End gives the rest back (realloc to the size used, in place) ------ */
 
 static byte *membase;
 static int maxhunksize, curhunksize;
@@ -92,6 +92,10 @@ void *Hunk_Alloc(int size) {
 		Sys_Error("Hunk_Alloc overflow (%d of %d)", curhunksize + size, maxhunksize);
 	byte *buf = membase + 32 + curhunksize;
 	curhunksize += size;
+	/* zeroed, as id's (mmap, VirtualAlloc): ref_gl leaves fields 0 that it
+	   never sets (a polygon's chain); a hunk again after a refresh restart
+	   (Video's apply) is memory freed before, not new zeroed pages */
+	memset(buf, 0, size);
 	return buf;
 }
 
@@ -130,6 +134,12 @@ void *Sys_GetGameAPI(void *parms) { return game_GetGameAPI(parms); }
 
 /* ---- main ------------------------------------------------------------------------- */
 
+/* commands of the user's on the command line (PS2_ARGS, or the program's own
+   arguments but +set): the line's settings above are always there, so
+   without this Quake 2 would never start its default, d1 (the intro and the
+   first unit: common.c) */
+int ps2_user_commands;
+
 
 int main(int argc, char **argv) {
 	/* the command line: Quake 2's settings for the PS2, then PS2_ARGS */
@@ -150,8 +160,15 @@ int main(int argc, char **argv) {
 	/* then the program's own: the shell's args= of game.ini, e.g.
 	   "+set basedir ../DATA/quake2" (game.ini's data=); without it the
 	   game's directory, "." */
-	for (int i = 1; i < argc && n < 63; i++)
+	ps2_user_commands = strchr(PS2_ARGS, '+') != 0;
+	for (int i = 1; i < argc && n < 63; i++) {
+		if (argv[i][0] == '+' && strcmp(argv[i], "+set"))
+			ps2_user_commands = 1;
+		if (!strcmp(argv[i], "+set"))
+			for (int k = 0; k < 2 && i + 1 < argc && n < 62; k++)
+				args[n++] = argv[i++]; /* +set and its name: the value below */
 		args[n++] = argv[i];
+	}
 	mx_printf("Quake 2 on maxsdk: virtual memory %s\n", mx_vm_active() ? "on" : "off");
 	Qcommon_Init(n, args);
 
