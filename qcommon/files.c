@@ -383,6 +383,18 @@ void FS_Read (void *buffer, int len, FILE *f)
 	}
 }
 
+#ifdef __PS2__
+/*
+PS2: the files a load reads (FS_LoadFile: maps, models, images, sounds) in a
+heap of pages of their own, not the zone's malloc: a freed file gives its
+whole pages back without a write to the swap file. malloc's pages would
+stay as the load wrote them, and the pager would write them out, a page at
+a time, when the game wants memory.
+*/
+#include <mx/mem.h>
+static struct mx_heap	*ps2_files;
+#endif
+
 /*
 ============
 FS_LoadFile
@@ -414,7 +426,15 @@ int FS_LoadFile (char *path, void **buffer)
 		return len;
 	}
 
+#ifdef __PS2__
+	if (!ps2_files)
+		ps2_files = mx_heap_create ("q2.files", MX_MEM_PAGED, 32u << 20);
+	buf = ps2_files ? mx_heap_alloc (ps2_files, len > 0 ? len : 1, 16) : NULL;
+	if (!buf)
+		Com_Error (ERR_FATAL, "FS_LoadFile: no memory for %s (%i bytes)", path, len);
+#else
 	buf = Z_Malloc(len);
+#endif
 	*buffer = buf;
 
 	FS_Read (buf, len, h);
@@ -432,7 +452,11 @@ FS_FreeFile
 */
 void FS_FreeFile (void *buffer)
 {
+#ifdef __PS2__
+	mx_heap_free (ps2_files, buffer);
+#else
 	Z_Free (buffer);
+#endif
 }
 
 /*

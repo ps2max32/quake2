@@ -151,8 +151,14 @@ static struct mx_frame_stats td_fs;
 static struct mx_vcache_stats td_vc;
 static u32 td_ms; /* the clock's ms: the cycle counter's 32 bits last 14.6 s */
 
+static struct mx_vm_stats start_vm; /* at main's start: the load's paging */
+
 void ps2_timedemo_begin(void) {
 	mx_vm_stats(&td_vm);
+	/* from the program's start to the timedemo's (the engine, the map) */
+	mx_printf("\nps2: before the timedemo: %d ms; swap ins %u, outs %u, file ins %u, zero fills %u, drops %u\n",
+	          Sys_Milliseconds(), td_vm.swap_ins - start_vm.swap_ins, td_vm.swap_outs - start_vm.swap_outs,
+	          td_vm.file_ins - start_vm.file_ins, td_vm.zero_fills - start_vm.zero_fills, td_vm.drops - start_vm.drops);
 	td_hs = mx_hires_stats, td_fs = mx_frame_stats;
 	mx_vcache_stats(&td_vc);
 	if (PS2_VMHIST) {
@@ -260,6 +266,7 @@ int ps2_user_commands;
 
 
 int main(int argc, char **argv) {
+	mx_vm_stats(&start_vm);
 	/* the command line: Quake 2's settings for the PS2, then PS2_ARGS */
 	static char line[512] = "quake2 +set vid_ref gl "
 	                        "+set gl_texturemode GL_LINEAR_MIPMAP_LINEAR "
