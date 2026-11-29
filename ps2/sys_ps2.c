@@ -77,6 +77,7 @@ int Sys_Milliseconds(void) {
 
 static byte *membase;
 static int maxhunksize, curhunksize;
+int ps2_hunk_bytes; /* the hunks' bytes in use, for the timedemo's report */
 
 void *Hunk_Begin(int maxsize) {
 	maxhunksize = maxsize;
@@ -105,12 +106,16 @@ int Hunk_End(void) {
 	/* in place: libmxc's realloc frees the end of a block it shrinks */
 	if (realloc(membase, curhunksize + 32) != membase)
 		Sys_Error("Hunk_End: the block moved");
+	((int *)membase)[1] = curhunksize;
+	ps2_hunk_bytes += curhunksize;
 	return curhunksize;
 }
 
 void Hunk_Free(void *base) {
-	if (base)
+	if (base) {
+		ps2_hunk_bytes -= ((int *)((byte *)base - 32))[1];
 		free((byte *)base - 32);
+	}
 }
 
 /* ---- files -------------------------------------------------------------------- */
@@ -147,8 +152,10 @@ static u32 td_ms; /* the clock's ms: the cycle counter's 32 bits last 14.6 s */
 void ps2_timedemo_begin(void) {
 	mx_vm_stats(&td_vm);
 	td_hs = mx_hires_stats, td_fs = mx_frame_stats;
-	if (PS2_VMHIST)
+	if (PS2_VMHIST) {
 		mx_vm_refill_hist(NULL, 0);
+		mx_vm_trace_restart(); /* the kernel's fault log: each page made resident, and by what */
+	}
 	td_ms = (u32)Sys_Milliseconds();
 }
 
@@ -160,10 +167,20 @@ static void ps2_timedemo_end(int frames, const char *hist) {
 		frames = 1;
 	u32 r = s.refills - td_vm.refills, ri = s.refills_i - td_vm.refills_i;
 	mx_printf("ps2: timedemo %d frames, %u us a frame; TLB refills %u a frame (%u of code), "
-	          "about %u%% of the time; swap ins %u, outs %u, file ins %u\n",
+	          "about %u%% of the time; swap ins %u, outs %u, file ins %u, zero fills %u, drops %u\n",
 	          frames, ms * 1000 / (u32)frames, r / (u32)frames, ri / (u32)frames,
 	          ms ? (u32)((unsigned long long)r * MX_VM_REFILL_CYCLES / 2949 / ms) : 0,
-	          s.swap_ins - td_vm.swap_ins, s.swap_outs - td_vm.swap_outs, s.file_ins - td_vm.file_ins);
+	          s.swap_ins - td_vm.swap_ins, s.swap_outs - td_vm.swap_outs, s.file_ins - td_vm.file_ins,
+	          s.zero_fills - td_vm.zero_fills, s.drops - td_vm.drops);
+	/* the pool's frames: free, pinned memory (libgl's, the heaps) */
+	mx_printf("ps2: memory: %u frames, %u free, %u as pinned memory; %u VM pages pinned\n",
+	          s.frames, s.free_frames, s.pinned_frames, s.pinned);
+	{
+		extern int z_bytes;
+		void *mx_sbrk(int incr);
+		mx_printf("ps2: memory: VM in use up to %u KB; the hunks %u KB, the zone %u KB\n",
+		          (unsigned)((u8 *)mx_sbrk(0) - (u8 *)mx_vm_base()) / 1024, ps2_hunk_bytes / 1024, z_bytes / 1024);
+	}
 	/* beam racing's passes (mxgl_beam_tune): late (left out), overtaken by
 	   the beam (shown half drawn), records shown (at a strip's pass); the
 	   EE's waits for a record (the back buffer) and for ring space */
@@ -208,6 +225,7 @@ static void ps2_timedemo_end(int frames, const char *hist) {
 	if (f)
 		fclose(f);
 	mx_printf("ps2: %u pages had TLB refills (%s: each page's)\n", pages, hist);
+	mx_printf("ps2: %d page faults (quake2.flt: the kernel's fault log)\n", mx_vm_trace_save("quake2.flt"));
 }
 
 /* cl_main.c's CL_Disconnect, after a timedemo's result: the program ends

@@ -20,7 +20,7 @@ the test end marker; `ARGS` is added to the command line. A timedemo
 (`ARGS="+set timedemo 1 +demomap demo1.dm2"`) ends the program after its result, then a
 `ps2: timedemo` line (time and TLB refills a frame, swap) and with beam racing a `ps2: beam`
 line (passes late or overtaken by the beam, frames shown at a strip, a field's passes);
-`VMHIST=1` writes each 32 KiB page's TLB refills of the timedemo to `host:quake2.hist`
+`VMHIST=1` writes each 32 KiB page's TLB refills of the timedemo to `host:quake2.hist` and the kernel's fault log (each page made resident, and by which instruction) to `host:quake2.flt`
 (`libs/maxsdk/tools/vmhist.py <map> <hist>` names them by object).
 
 | Part | How |
