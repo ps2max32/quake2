@@ -1,9 +1,10 @@
 /* glimp_ps2.c: the GLimp_* functions of ref_gl on libgl
-   (libs/libgl): the TV's screen (NTSC 640 x 448, PAL 640 x 512), or
-   1080i with vid_hires 1, the game's window 960 x 540 then (its 2D, in
-   pixels, twice as large on the screen); beam racing with vid_beam 1,
-   24-bit colour with vid_rgb24 1 (then, in the TV's mode). The mode is set
-   as the refresh starts (vid_ps2.c restarts it when they change). */
+   (libs/libgl): the mode of vid_ps2mode ("auto": the system's, MXOS's
+   video.mode; or one of the modes MXOS allows, by name: "480p", "1080i",
+   ...), drawn as the system draws (beam racing, colour depth: libgl's
+   MXGL_SYSTEM); in the 720 and 1080 line modes the game's window 960 x 540
+   (its 2D, in pixels, twice as large on the screen). The mode is set as the
+   refresh starts (vid_ps2.c restarts it when vid_ps2mode changes). */
 
 #include <mxgl.h>
 
@@ -23,19 +24,15 @@ int GLimp_Init(void *hinstance, void *hWnd) {
 	return true;
 }
 
-/* the mode (vid_hires 0: the system's, libgl's MXGL_SD; 1: 1080i where the
-   system lets a game take it), and the window of it: 960 x 540 in the 720
-   and 1080 line modes */
+/* the mode (vid_ps2mode), and the window of it: 960 x 540 in the 720 and
+   1080 line modes */
 int GLimp_SetMode(int *pwidth, int *pheight, int mode, qboolean fullscreen) {
-	int hires = ri.Cvar_Get("vid_hires", "0", 0)->value == 1;
-	cvar_t *beam = ri.Cvar_Get("vid_beam", "0", CVAR_ARCHIVE);
-	int flags = (beam->value ? MXGL_BEAM : 0) |
-	            (ri.Cvar_Get("vid_rgb24", "0", CVAR_ARCHIVE)->value ? MXGL_RGB24 : 0);
-	if (mxgl_set_mode((hires ? MXGL_1080I : MXGL_SD) | flags) < 0) {
+	const char *want = ri.Cvar_Get("vid_ps2mode", "auto", CVAR_ARCHIVE)->string;
+	if (mxgl_set_mode(mxgl_mode_by_label(want) | MXGL_SYSTEM) < 0)
 		ri.Con_Printf(PRINT_ALL, "beam racing: not enough memory\n");
-		ri.Cvar_Set("vid_beam", "0");
-		beam->modified = false;
-	}
+	ri.Con_Printf(PRINT_ALL, "video: %s (%s)%s%s\n", mxgl_mode_name(), want,
+	              mxgl_mode_flags() & MXGL_BEAM ? ", beam racing" : "",
+	              mxgl_mode_flags() & MXGL_RGB24 ? ", 24-bit colour" : "");
 	/* coloured light: the lightmaps' products a channel at a time
 	   (gl_rsurf.c keeps them in 8 bits a channel); not in 1080i with beam
 	   racing: the passes do not fit their time then (demo1: 620 of 12030 late,

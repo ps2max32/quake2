@@ -32,23 +32,22 @@ Not done: CD audio (null driver), cinematics are decoded but not tested,
 `Sys_FindFirst` (no save game list), network play. The textures of a room do not all fit
 in GS memory: they are copied in again each frame (`gl_picmip 1` avoids it).
 
-## Video modes: 1080i, beam racing, 24-bit colour
+## Video mode
 
-The Video menu sets the mode (the TV's or 1080i: `vid_hires 0` / `1`, not kept in the
-config), beam racing (`vid_beam`) and the colour (`vid_rgb24`); apply starts the refresh
+The Video menu sets the mode, `vid_ps2mode` (kept in the config): `auto` (the default) is the
+system's, MXOS's `video.mode`, drawn as the system draws (the shell's beam racing and colour
+depth: libgl's `MXGL_SYSTEM`); the others are the modes MXOS allows on this TV
+(`video.allowed`: `480i`, `480p`, `720p`, `1080i`, ...), by name. Apply starts the refresh
 again (`VID_CheckChanges`, as id's `vid_restart`): the mode is set as it starts
 (`ps2/glimp_ps2.c`), and its textures and models are loaded again.
 
-- 1080i: the game's window is 960 x 540 (its 2D twice as large), drawn on the 1920 x 1080
-  screen. A room's textures do not all fit in its GS memory at full size (1.8 MiB even as
-  8-bit): libgl leaves their top level out while they refill (`MXGL_TEX_AUTO`), no longer
-  `gl_picmip 1` for all of them. Without beam racing the picture is 640 x 540 stretched to
-  the screen.
-- Beam racing (libgl's `MXGL_BEAM`): one buffer of a field's lines, drawn in strips just
-  ahead of the beam every field; at most a frame a field (60, PAL 50). In the TV's mode it
-  leaves 3.6 MiB of GS memory for textures (without: 1.8, PAL 1.5), so a room's fit at
-  full size. It takes 2 MiB more of pinned memory while it is on.
-- 24-bit colour (`MXGL_RGB24`): with beam racing in the TV's mode (3.3 MiB for textures).
+- 720 and 1080 lines: the game's window is 960 x 540 (its 2D twice as large), drawn on the
+  whole screen. A room's textures do not all fit in GS memory at full size (1.8 MiB even as
+  8-bit): libgl leaves their top level out while they refill (`MXGL_TEX_AUTO`).
+- Beam racing (libgl's `MXGL_BEAM`, the system's `video.beam`): one buffer of a field's lines,
+  drawn in strips just ahead of the beam every field; at most a frame a field (60, PAL 50). In
+  the TV's mode it leaves 3.6 MiB of GS memory for textures (without: 1.8, PAL 1.5), so a
+  room's fit at full size. 24-bit colour with it (`video.depth 32`).
 
 On the PS2 (2026-10-31, the 1080i-only build before the switch): `demo1.dm2` at 60 to 62
 fps, a few seconds of the fight at 55 to 58; no pass late. World polygons go through
