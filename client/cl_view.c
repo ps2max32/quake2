@@ -452,7 +452,13 @@ void V_RenderView( float stereo_separation )
 	if (cl_timedemo->value)
 	{
 		if (!cl.timedemo_start)
+		{
 			cl.timedemo_start = Sys_Milliseconds ();
+#ifdef __PS2__
+			extern void ps2_timedemo_begin (void);
+			ps2_timedemo_begin ();	// ps2/sys_ps2.c: the memory counters
+#endif
+		}
 		cl.timedemo_frames++;
 	}
 

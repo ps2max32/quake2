@@ -16,7 +16,12 @@ make run                               copies the retail baseq2/pak0..2 (Q2DATA)
 ```
 
 `FRAMES=n` ends the program after n drawn frames with a picture (`host:quake2.tga`) and
-the test end marker; `ARGS` is added to the command line.
+the test end marker; `ARGS` is added to the command line. A timedemo
+(`ARGS="+set timedemo 1 +demomap demo1.dm2"`) ends the program after its result, then a
+`ps2: timedemo` line (time and TLB refills a frame, swap) and with beam racing a `ps2: beam`
+line (passes late or overtaken by the beam, frames shown at a strip, a field's passes);
+`VMHIST=1` writes each 32 KiB page's TLB refills of the timedemo to `host:quake2.hist`
+(`libs/maxsdk/tools/vmhist.py <map> <hist>` names them by object).
 
 | Part | How |
 |---|---|
@@ -45,7 +50,9 @@ again (`VID_CheckChanges`, as id's `vid_restart`): the mode is set as it starts
   whole screen. A room's textures do not all fit in GS memory at full size (1.8 MiB even as
   8-bit): libgl leaves their top level out while they refill (`MXGL_TEX_AUTO`).
 - Beam racing (libgl's `MXGL_BEAM`, the system's `video.beam`): one buffer of a field's lines,
-  drawn in strips just ahead of the beam every field; at most a frame a field (60, PAL 50). In
+  drawn in strips just ahead of the beam every field, a frame shown from the next strip on
+  (libgl's `mxgl_beam_tune`: `demo1.dm2` in 1080i 53.7 fps on a SCPH-90006, 2026-11-29,
+  50.4 with a frame a field). In
   the TV's mode it leaves 3.6 MiB of GS memory for textures (without: 1.8, PAL 1.5), so a
   room's fit at full size. 24-bit colour with it (`video.depth 32`).
 

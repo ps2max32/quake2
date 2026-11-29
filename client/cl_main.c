@@ -631,6 +631,13 @@ void CL_Disconnect (void)
 		if (time > 0)
 			Com_Printf ("%i frames, %3.1f seconds: %3.1f fps\n", cl.timedemo_frames,
 			time/1000.0, cl.timedemo_frames*1000.0 / time);
+#ifdef __PS2__
+		{	// ps2/sys_ps2.c: its memory counters, and the end of the program
+			extern void ps2_timedemo_done (int frames);
+			if (cl.timedemo_start)
+				ps2_timedemo_done (cl.timedemo_frames);
+		}
+#endif
 	}
 
 	VectorClear (cl.refdef.blend);

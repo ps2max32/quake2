@@ -81,11 +81,12 @@ $(eval $(call module,$(OUT)/ref.o,$(patsubst %,$(OUT)/ref/%.o,$(REF)),GetRefAPI,
 MODULES  := $(OUT)/game.o $(OUT)/ref.o
 
 # FRAMES: end after that many frames with a picture (host:quake2.tga);
+# VMHIST=1: a timedemo's TLB refills by page in host:quake2.hist (maxsdk's tools/vmhist.py);
 # ARGS: more of the command line. In $(OUT)/ps2/runcfg.h, rewritten only
 # when they change.
 RUNCFG := $(OUT)/ps2/runcfg.h
-$(shell mkdir -p $(OUT)/ps2; printf '#define PS2_FRAMES %s\n#define PS2_ARGS "%s"\n#define PS2_PROF %s\n' \
-  '$(or $(FRAMES),0)' '$(ARGS)' '$(or $(PROF),0)' > $(RUNCFG).new; \
+$(shell mkdir -p $(OUT)/ps2; printf '#define PS2_FRAMES %s\n#define PS2_ARGS "%s"\n#define PS2_PROF %s\n#define PS2_VMHIST %s\n' \
+  '$(or $(FRAMES),0)' '$(ARGS)' '$(or $(PROF),0)' '$(or $(VMHIST),0)' > $(RUNCFG).new; \
   cmp -s $(RUNCFG).new $(RUNCFG) || mv $(RUNCFG).new $(RUNCFG); rm -f $(RUNCFG).new)
 
 $(OUT)/quake2.elf: $(ENGINE_OBJS) $(MODULES) $(MXGL_OBJS) $(HLSL_OBJS) $(MX_LIB) $(MX_CRT0) $(MX_LD) $(LIBC_LIBS)
