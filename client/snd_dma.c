@@ -338,6 +338,10 @@ void S_EndRegistration (void)
 			continue;
 		if (sfx->registration_sequence != s_registration_sequence)
 		{	// don't need this sound
+#ifdef __PS2__
+			if (ps2_sndhw)
+				S_PS2_FreeSound (sfx);
+#endif
 			if (sfx->cache)	// it is possible to have a leftover
 				Z_Free (sfx->cache);	// from a server that didn't finish loading
 			memset (sfx, 0, sizeof(*sfx));
@@ -806,6 +810,10 @@ void S_StopAllSounds(void)
 	memset(channels, 0, sizeof(channels));
 
 	S_ClearBuffer ();
+#ifdef __PS2__
+	if (ps2_sndhw)
+		S_PS2_StopAll ();
+#endif
 }
 
 /*
@@ -916,6 +924,13 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 	if (!sound_started)
 		return;
 
+#ifdef __PS2__
+	if (ps2_sndhw)
+	{	// into mxsnd's stream as it is
+		S_PS2_RawSamples (samples, rate, width, channels, data);
+		return;
+	}
+#endif
 	if (s_rawend < paintedtime)
 		s_rawend = paintedtime;
 	scale = (float)rate / dma.speed;
@@ -1025,6 +1040,12 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 		return;
 	}
 
+#ifdef __PS2__
+	// the SPU2's voices: the channels' clock is real time (no mixer)
+	if (ps2_sndhw)
+		paintedtime = soundtime = S_PS2_Time ();
+	else
+#endif
 	// rebuild scale tables if volume is modified
 	if (s_volume->modified)
 		S_InitScaletable ();
@@ -1075,6 +1096,14 @@ void S_Update(vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 		Com_Printf ("----(%i)---- painted: %i\n", total, paintedtime);
 	}
 
+#ifdef __PS2__
+	// the channels to the SPU2's voices, in place of the mixer
+	if (ps2_sndhw)
+	{
+		S_PS2_Update ();
+		return;
+	}
+#endif
 // mix some sound
 	S_Update_();
 }

@@ -55,6 +55,8 @@ REF      := $(addprefix ref_gl/,gl_draw gl_image gl_light gl_mesh gl_model gl_rm
             gl_rsurf gl_warp) game/q_shared ps2/qgl_ps2 ps2/glimp_ps2
 
 ENGINE_OBJS := $(patsubst %,$(OUT)/engine/%.o,$(ENGINE))
+# the SPU2's sound (ps2/snddma_ps2.c) is new code: C11 (loop variables, _Static_assert)
+$(OUT)/engine/ps2/snddma_ps2.o: Q2CFLAGS += -std=gnu11
 
 $(OUT)/engine/%.o: $(HERE)/%.c
 	@mkdir -p $(dir $@)
@@ -93,13 +95,14 @@ $(OUT)/quake2.elf: $(ENGINE_OBJS) $(MODULES) $(MXGL_OBJS) $(HLSL_OBJS) $(MX_LIB)
 	$(call link,$@,--defsym=__mx_stack_size=0x100000 $(MX_CRT0) $(ENGINE_OBJS) $(MODULES) $(MXGL_OBJS) $(HLSL_OBJS) $(LIBC_LIBS))
 
 # The store's package (ps2max32/store docs/index-format.md, "The package"):
-# quake2/ with the program and its game.ini (ps2/game.ini: where its data
+# quake2/ with the program, CONVERT.ELF (its setup=: the sounds made for the
+# SPU2 at the first start) and its game.ini (ps2/game.ini: where its data
 # is), no game data. The CI releases it on a tag v*
 package: $(OUT)/quake2-ps2max.zip
-$(OUT)/quake2-ps2max.zip: $(OUT)/quake2.elf $(HERE)/ps2/game.ini
+$(OUT)/quake2-ps2max.zip: $(OUT)/quake2.elf $(OUT)/CONVERT.ELF $(HERE)/ps2/game.ini
 	rm -rf $(OUT)/pkg && mkdir -p $(OUT)/pkg/quake2
 	$(LLVM)/llvm-strip -o $(OUT)/pkg/quake2/quake2.elf $<
-	cp $(HERE)/ps2/game.ini $(OUT)/pkg/quake2/
+	cp $(OUT)/CONVERT.ELF $(HERE)/ps2/game.ini $(OUT)/pkg/quake2/
 	cd $(OUT)/pkg && python3 -c 'import sys, os, zipfile; z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED); [z.write(os.path.join(d, f)) for d, _, fs in sorted(os.walk(sys.argv[2])) for f in sorted(fs)]; z.close()' $@ quake2
 
 # ---- running --------------------------------------------------------------------
@@ -112,9 +115,46 @@ run: $(OUT)/quake2.elf
 	cp $(OUT)/quake2.elf $(RUNDIR)/quake2.elf && echo "host:quake2.elf" > $(RUNDIR)/mxload.txt
 	PCSX2_EE=interp $(PCSX2_RUN) $(MX_LOADER) $(or $(TIMEOUT),1800)
 
+# The sounds made for the SPU2 by tools/ps2conv on the PC (C: the same code
+# CONVERT.ELF runs on the PS2): $(RUNDIR)/baseq2/ps2snd.bin beside the paks,
+# where the game finds it (ps2/snd*_ps2.c). Without it the game mixes.
+PS2CONV := $(PS2MAX)/build/apps/quake2/ps2conv/ps2conv
+$(PS2CONV): $(wildcard $(HERE)/tools/ps2conv/*.[ch])
+	$(MAKE) -C $(HERE)/tools/ps2conv OUT=$(dir $(PS2CONV))
+pak: $(RUNDIR)/baseq2/ps2snd.bin
+$(RUNDIR)/baseq2/ps2snd.bin: $(PS2CONV)
+	@mkdir -p $(RUNDIR)/baseq2
+	@for f in pak0 pak1 pak2; do [ -f $(RUNDIR)/baseq2/$$f.pak ] || \
+	  cp -v "$(Q2DATA)/$$f.pak" $(RUNDIR)/baseq2/; done
+	$(PS2CONV) snd $@ $(RUNDIR)/baseq2
+
+# CONVERT.ELF: the same converter on the PS2, the game's setup= (game.ini):
+# the user's data made there at the first start, on the store's install
+# screen (MXSHELL's drawing: its `app` target builds it)
+MXSHELL ?= $(PS2MAX)/apps/mxshell
+# its build directory, given to its make (an OUT given here would reach it too)
+MXSHELL_OUT ?= $(PS2MAX)/build/apps/mxshell
+# Its version, in the stamp it writes: a hash of the sources that decide
+# what it makes (not ps2.c and io.c: its screen and its files), so that any
+# change to them makes the data again at the game's next start
+CONV_MADE := $(addprefix $(HERE)/tools/ps2conv/,conv.h pak.c snd.c)
+CONV_HASH := $(OUT)/ps2conv/hash.c
+$(CONV_HASH): FORCE
+	@mkdir -p $(dir $@)
+	@line="const char cv_hash[] = \"$$(cat $(CONV_MADE) | sha256sum | cut -c1-16)\";"; \
+	  [ "$$(cat $@ 2>/dev/null)" = "$$line" ] || echo "$$line" > $@
+FORCE:
+CONV_SRCS := $(addprefix $(HERE)/tools/ps2conv/,ps2.c io.c pak.c snd.c) $(CONV_HASH)
+convert: $(OUT)/CONVERT.ELF
+$(OUT)/CONVERT.ELF: $(wildcard $(HERE)/tools/ps2conv/*.[ch]) $(CONV_HASH)
+	$(MAKE) -C $(MXSHELL) OUT=$(MXSHELL_OUT) app APP=q2convert APP_SRCS="$(CONV_SRCS)" \
+	        APP_CFLAGS='-DCV_PS2 -DCV_BASE=\"baseq2\" -I$(HERE)/tools/ps2conv -Wno-unused-parameter'
+	@mkdir -p $(dir $@)
+	$(LLVM)/llvm-strip -o $@ $(MXSHELL_OUT)/app/q2convert.elf
+
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all run clean
+.PHONY: all run clean pak convert FORCE
 
 -include $(shell find $(OUT) -name '*.d' 2>/dev/null)

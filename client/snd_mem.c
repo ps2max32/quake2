@@ -128,6 +128,12 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 
 //	Com_Printf ("loading %s\n",namebuffer);
 
+#ifdef __PS2__
+	// made for the SPU2 already (ps2snd.bin, tools/ps2conv): nothing to load
+	if (ps2_sndhw && (sc = S_PS2_LoadPacked (s, namebuffer)) != NULL)
+		return sc;
+#endif
+
 	size = FS_LoadFile (namebuffer, (void **)&data);
 
 	if (!data)
@@ -143,6 +149,15 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 		FS_FreeFile (data);
 		return NULL;
 	}
+
+#ifdef __PS2__
+	if (ps2_sndhw)
+	{	// SPU ADPCM for the SPU2's voices (ps2/snddma_ps2.c)
+		sc = S_PS2_LoadSound (s, &info, data + info.dataofs);
+		FS_FreeFile (data);
+		return sc;
+	}
+#endif
 
 	stepscale = (float)info.rate / dma.speed;	
 	len = info.samples / stepscale;

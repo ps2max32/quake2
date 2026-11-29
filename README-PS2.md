@@ -5,7 +5,8 @@ port is in `ps2/`; the engine changes are under `#ifdef __PS2__` or marked, and 
 `gl_rsurf.c` (lightmaps as brightness
 textures, 2x), `gl_rmain.c` (`R_Init`'s missing `return 0`), `q_shared.c` (no
 `double sqrt`), `g_items.c` (`static` that clang refuses), `snd_mem.c` (a sound's memory
-sized as it is stored: 8-bit with `s_loadas8bit`), `snd_mix.c` (the C mixer's 8-bit volume
+sized as it is stored: 8-bit with `s_loadas8bit`; the SPU2's sounds), `snd_dma.c` and
+`snd_loc.h` (the SPU2's channels, below), `snd_mix.c` (the C mixer's 8-bit volume
 table `>> 3`, as the x86 assembly: id's `>> 11` mixed every 8-bit sound silent). id's `makefile` (Rhapsody) is
 `makefile.rhapsody`, so that `make` finds `Makefile`.
 
@@ -13,6 +14,12 @@ table `>> 3`, as the x86 assembly: id's `>> 11` mixed every 8-bit sound silent).
 make [FRAMES=n] [ARGS="+map base1"]    $(OUT)/quake2.elf (build/apps/quake2)
 make run                               copies the retail baseq2/pak0..2 (Q2DATA) to
                                        build/pcsx2-test/baseq2 and runs it in PCSX2
+make pak                               build/pcsx2-test/baseq2/ps2snd.bin: the sounds as
+                                       SPU ADPCM (tools/ps2conv, C, on the PC)
+make convert                           CONVERT.ELF: the same converter on the PS2 (the
+                                       game.ini's setup=: the user's data made there
+                                       before the first start, with a progress screen
+                                       and Stop; ps2/<game>/ beside the game)
 ```
 
 `FRAMES=n` ends the program after n drawn frames with a picture (`host:quake2.tga`) and
@@ -29,7 +36,7 @@ line (passes late or overtaken by the beam, frames shown at a strip, a field's p
 | Modules | `game/` and `ref_gl/` each linked into one object, symbols local but `GetGameAPI` / `GetRefAPI` (`game_` / `ref_` in front); `Sys_GetGameAPI` and `VID_Init` call them |
 | Memory | maxsdk's virtual memory: `malloc` in up to 128 MiB, paged to the system's swap file; `Hunk_Begin` takes what it is asked for (pages not used are not touched, as Linux's `mmap`), `Hunk_End` gives the rest back (realloc in place); built into VM (an MXOS program, started by the kernel), only maxsdk, libc and libgl in physical memory; libgl's pinned memory (what the GS reads by DMA) taken from the frames as needed, the textures' larger levels pageable; stack 1 MiB. In PCSX2 only on the EE interpreter (`PCSX2_EE=interp`) |
 | Files | stdio on the IOP file server (`host:`), `ps2/ps2_file.c`; `+set basedir host:` |
-| Sound | id's mixer (`client/snd_dma.c`, `snd_mix.c`) at `s_khz` (11025 Hz by default: the sounds are kept in memory at that rate) 16-bit stereo into a ring, sent to maxsdk's PCM stream (`mx/snd.h`, mxsnd on the IOP) by `ps2/snddma_ps2.c` as far as the mixer has painted |
+| Sound | the SPU2's voices (`ps2/snddma_ps2.c`, as Quake's and Quake III's): `snd_dma.c` keeps its channels (the playsounds, the entities' looping sounds merged by sound) and they go to maxsdk's sound channels (`mx/snd.h`, mxsnd on the IOP) once a frame, in place of the mixer. A sound is SPU ADPCM at its own rate (16 bytes for 28 samples): `ps2snd.bin`'s, which the game maps (its pages read from the file when first touched and given up without a write), copied into SPU RAM (1.8 MiB) when it first plays (the short ones while the level loads, the others by a thread beside the game), those used longest ago leaving it when it is full. `make pak` or CONVERT.ELF makes `ps2snd.bin` (`tools/ps2conv`: every .wav of the paks); the game takes `ps2/<game>/ps2snd.bin` next to it, else `<basedir>/<game>/ps2snd.bin`. Without it (`s_ps2hw 1`, the default) id's mixer (`client/snd_dma.c`, `snd_mix.c`) at `s_khz` (11025 Hz by default) 16-bit stereo into a ring, sent to mxsnd's PCM stream; `s_ps2hw 2`: the SPU2's voices all the same, each sound encoded as the level loads (about 60 ms a second of sound: 11 s for base2), `s_ps2hw 0`: the mixer. The cinematics' sound goes into the PCM stream. `demo1.dm2`: as fast as the mixer (54.1-54.5 fps in 1080i) |
 | Network | loopback only (`ps2/net_ps2.c`) |
 | Input | pad 0: d-pad arrows, left stick moves, right stick turns, R1 attack (CTRL), X jump (Enter in menus), R3 crouch, O use item, START menu, L3 + R3 (both sticks pressed) the counters on/off, SELECT TAB; O, square, triangle, R2, L1, L2 are AUX1..6 (bind them) |
 
