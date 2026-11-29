@@ -7,6 +7,7 @@
 #include <mx/frame.h>
 #include <mx/hires.h>
 #include <mx/prof.h>
+#include <mx/vcache.h>
 #include <mx/sif.h>
 #include <mx/vm.h>
 #include <mxgl.h>
@@ -147,11 +148,13 @@ void *Sys_GetGameAPI(void *parms) { return game_GetGameAPI(parms); }
 static struct mx_vm_stats td_vm;
 static struct mx_hires_stats td_hs;
 static struct mx_frame_stats td_fs;
+static struct mx_vcache_stats td_vc;
 static u32 td_ms; /* the clock's ms: the cycle counter's 32 bits last 14.6 s */
 
 void ps2_timedemo_begin(void) {
 	mx_vm_stats(&td_vm);
 	td_hs = mx_hires_stats, td_fs = mx_frame_stats;
+	mx_vcache_stats(&td_vc);
 	if (PS2_VMHIST) {
 		mx_vm_refill_hist(NULL, 0);
 		mx_vm_trace_restart(); /* the kernel's fault log: each page made resident, and by what */
@@ -180,6 +183,17 @@ static void ps2_timedemo_end(int frames, const char *hist) {
 		void *mx_sbrk(int incr);
 		mx_printf("ps2: memory: VM in use up to %u KB; the hunks %u KB, the zone %u KB\n",
 		          (unsigned)((u8 *)mx_sbrk(0) - (u8 *)mx_vm_base()) / 1024, ps2_hunk_bytes / 1024, z_bytes / 1024);
+	}
+	/* the texture cache (GS memory): misses (an upload), entries evicted for
+	   room, textures placed from their tail as their head was not in memory
+	   (drawn coarser until the pager has it) and placed whole again since */
+	{
+		struct mx_vcache_stats v;
+		mx_vcache_stats(&v);
+		mx_printf("ps2: textures: %u lookups, %u misses, %u evicted; %u drawn from the tail (head not in "
+		          "memory), %u whole again\n",
+		          v.hits + v.misses - td_vc.hits - td_vc.misses, v.misses - td_vc.misses, v.evicted - td_vc.evicted,
+		          v.proxies - td_vc.proxies, v.upgrades - td_vc.upgrades);
 	}
 	/* beam racing's passes (mxgl_beam_tune): late (left out), overtaken by
 	   the beam (shown half drawn), records shown (at a strip's pass); the
@@ -311,6 +325,15 @@ int main(int argc, char **argv) {
 			}
 		}
 #endif
+		/* SHOT=n: the timedemo's frame n, then the end */
+		if (PS2_SHOT) {
+			int ps2_cl_timedemo_frames(void);
+			if (ps2_cl_timedemo_frames() >= PS2_SHOT) {
+				int r = mxgl_screenshot("quake2.tga");
+				mx_printf("ps2: the timedemo's frame %d, picture quake2.tga: %d\n", ps2_cl_timedemo_frames(), r);
+				mx_exit(0);
+			}
+		}
 		if (PS2_FRAMES && frames >= PS2_FRAMES) {
 #if PS2_PROF == 1
 			mx_prof_stop();

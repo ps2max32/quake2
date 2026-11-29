@@ -92,6 +92,8 @@ client_state_t	cl;
 #ifdef __PS2__
 /* the game time (a demo's: the same in every run), for ps2/sys_ps2.c */
 int ps2_cl_time (void) { return cl.time; }
+/* the timedemo's frames drawn (0: none is played) */
+int ps2_cl_timedemo_frames (void) { return cl_timedemo && cl_timedemo->value && cl.timedemo_start ? cl.timedemo_frames : 0; }
 #endif
 
 centity_t		cl_entities[MAX_EDICTS];

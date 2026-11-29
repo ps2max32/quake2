@@ -84,11 +84,14 @@ MODULES  := $(OUT)/game.o $(OUT)/ref.o
 
 # FRAMES: end after that many frames with a picture (host:quake2.tga);
 # VMHIST=1: a timedemo's TLB refills by page in host:quake2.hist (maxsdk's tools/vmhist.py);
+# SHOT=n: with a timedemo, its frame n's picture (host:quake2.tga), then the
+# end: the same picture in every run (a timedemo plays a frame of the demo
+# a frame), to compare two builds;
 # ARGS: more of the command line. In $(OUT)/ps2/runcfg.h, rewritten only
 # when they change.
 RUNCFG := $(OUT)/ps2/runcfg.h
-$(shell mkdir -p $(OUT)/ps2; printf '#define PS2_FRAMES %s\n#define PS2_ARGS "%s"\n#define PS2_PROF %s\n#define PS2_VMHIST %s\n' \
-  '$(or $(FRAMES),0)' '$(ARGS)' '$(or $(PROF),0)' '$(or $(VMHIST),0)' > $(RUNCFG).new; \
+$(shell mkdir -p $(OUT)/ps2; printf '#define PS2_FRAMES %s\n#define PS2_ARGS "%s"\n#define PS2_PROF %s\n#define PS2_VMHIST %s\n#define PS2_SHOT %s\n' \
+  '$(or $(FRAMES),0)' '$(ARGS)' '$(or $(PROF),0)' '$(or $(VMHIST),0)' '$(or $(SHOT),0)' > $(RUNCFG).new; \
   cmp -s $(RUNCFG).new $(RUNCFG) || mv $(RUNCFG).new $(RUNCFG); rm -f $(RUNCFG).new)
 
 $(OUT)/quake2.elf: $(ENGINE_OBJS) $(MODULES) $(MXGL_OBJS) $(HLSL_OBJS) $(MX_LIB) $(MX_CRT0) $(MX_LD) $(LIBC_LIBS)
@@ -115,18 +118,25 @@ run: $(OUT)/quake2.elf
 	cp $(OUT)/quake2.elf $(RUNDIR)/quake2.elf && echo "host:quake2.elf" > $(RUNDIR)/mxload.txt
 	PCSX2_EE=interp $(PCSX2_RUN) $(MX_LOADER) $(or $(TIMEOUT),1800)
 
-# The sounds made for the SPU2 by tools/ps2conv on the PC (C: the same code
-# CONVERT.ELF runs on the PS2): $(RUNDIR)/baseq2/ps2snd.bin beside the paks,
-# where the game finds it (ps2/snd*_ps2.c). Without it the game mixes.
+# The sounds made for the SPU2 and the images as paletted textures by
+# tools/ps2conv on the PC (C: the same code CONVERT.ELF runs on the PS2):
+# $(RUNDIR)/baseq2/ps2snd.bin and ps2tex.bin beside the paks, where the game
+# finds them (ps2/snddma_ps2.c, ref_gl/gl_image.c). Without them the game
+# mixes and loads its images as before.
 PS2CONV := $(PS2MAX)/build/apps/quake2/ps2conv/ps2conv
 $(PS2CONV): $(wildcard $(HERE)/tools/ps2conv/*.[ch])
 	$(MAKE) -C $(HERE)/tools/ps2conv OUT=$(dir $(PS2CONV))
-pak: $(RUNDIR)/baseq2/ps2snd.bin
+pak: $(RUNDIR)/baseq2/ps2snd.bin $(RUNDIR)/baseq2/ps2tex.bin
 $(RUNDIR)/baseq2/ps2snd.bin: $(PS2CONV)
 	@mkdir -p $(RUNDIR)/baseq2
 	@for f in pak0 pak1 pak2; do [ -f $(RUNDIR)/baseq2/$$f.pak ] || \
 	  cp -v "$(Q2DATA)/$$f.pak" $(RUNDIR)/baseq2/; done
 	$(PS2CONV) snd $@ $(RUNDIR)/baseq2
+$(RUNDIR)/baseq2/ps2tex.bin: $(PS2CONV)
+	@mkdir -p $(RUNDIR)/baseq2
+	@for f in pak0 pak1 pak2; do [ -f $(RUNDIR)/baseq2/$$f.pak ] || \
+	  cp -v "$(Q2DATA)/$$f.pak" $(RUNDIR)/baseq2/; done
+	$(PS2CONV) tex $@ $(RUNDIR)/baseq2
 
 # CONVERT.ELF: the same converter on the PS2, the game's setup= (game.ini):
 # the user's data made there at the first start, on the store's install
@@ -137,18 +147,18 @@ MXSHELL_OUT ?= $(PS2MAX)/build/apps/mxshell
 # Its version, in the stamp it writes: a hash of the sources that decide
 # what it makes (not ps2.c and io.c: its screen and its files), so that any
 # change to them makes the data again at the game's next start
-CONV_MADE := $(addprefix $(HERE)/tools/ps2conv/,conv.h pak.c snd.c)
+CONV_MADE := $(addprefix $(HERE)/tools/ps2conv/,conv.h pak.c snd.c tex.c quant.c)
 CONV_HASH := $(OUT)/ps2conv/hash.c
 $(CONV_HASH): FORCE
 	@mkdir -p $(dir $@)
 	@line="const char cv_hash[] = \"$$(cat $(CONV_MADE) | sha256sum | cut -c1-16)\";"; \
 	  [ "$$(cat $@ 2>/dev/null)" = "$$line" ] || echo "$$line" > $@
 FORCE:
-CONV_SRCS := $(addprefix $(HERE)/tools/ps2conv/,ps2.c io.c pak.c snd.c) $(CONV_HASH)
+CONV_SRCS := $(addprefix $(HERE)/tools/ps2conv/,ps2.c io.c pak.c snd.c tex.c) $(CONV_HASH)
 convert: $(OUT)/CONVERT.ELF
 $(OUT)/CONVERT.ELF: $(wildcard $(HERE)/tools/ps2conv/*.[ch]) $(CONV_HASH)
 	$(MAKE) -C $(MXSHELL) OUT=$(MXSHELL_OUT) app APP=q2convert APP_SRCS="$(CONV_SRCS)" \
-	        APP_CFLAGS='-DCV_PS2 -DCV_BASE=\"baseq2\" -I$(HERE)/tools/ps2conv -Wno-unused-parameter'
+	        APP_CFLAGS='-DCV_PS2 -DCV_TEX -DCV_BASE=\"baseq2\" -I$(HERE)/tools/ps2conv -Wno-unused-parameter'
 	@mkdir -p $(dir $@)
 	$(LLVM)/llvm-strip -o $@ $(MXSHELL_OUT)/app/q2convert.elf
 

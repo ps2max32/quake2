@@ -1339,6 +1339,206 @@ image_t *GL_LoadWal (char *name)
 	return image;
 }
 
+#ifdef __PS2__
+/*
+===============
+ps2tex.bin: the images made for the PS2 before (tools/ps2conv/tex.c): T8
+textures as GS memory takes them, made as GL_LoadPic, GL_Upload8 and
+GL_Upload32 make them (the skin's flood fill, the sides made powers of two,
+the levels), mapped (mx_vm_map_file): nothing is read, scaled or mipmapped
+when a level loads, and libgl reads a texture's upper levels from the file
+(mxgl_TexImageMapped: pageable, never written). A texture's own CLUT is
+stored without GL_LightScaleTexture, which is done to it here (its flags).
+ps2/<game>/ps2tex.bin next to the game (CONVERT.ELF, the game's setup on
+the PS2), else <basedir>/<game>/ps2tex.bin beside the paks (make pak); a
+mod's (the game cvar) before baseq2's. An image it has not is loaded as
+before.
+===============
+*/
+#include <mx/vm.h>
+#include <mxgl.h>
+
+#define PTEX_ALPHA	1
+#define PTEX_SHARED	2
+#define PTEX_LIGHT	4
+#define PTEX_GAMMA	8
+#define PTEX_PADDED	16
+
+typedef struct
+{
+	char			name[64];
+	unsigned		off_clut;		// 0: the shared palette
+	unsigned		off_level[7];
+	unsigned short	w, h, pic_w, pic_h;
+	byte			levels, flags, type, pad;
+	unsigned short	colours;
+	byte			pad2[18];
+} ptex_entry_t;
+
+typedef struct
+{
+	const byte			*base;
+	unsigned			size, count;
+	const ptex_entry_t	*index;
+} ptex_file_t;
+
+static ptex_file_t	ptex[2];	// the mod's, baseq2's
+static int			ptex_opened, ptex_found;
+
+static const char *PS2_TexDir (const char *d)
+{
+	if (d[0] == '.' && d[1] == '/')
+		return d + 2;
+	return d[0] == '.' && !d[1] ? "" : d;
+}
+
+static void PS2_TexMap (ptex_file_t *p, const char *game)
+{
+	char		path[MAX_OSPATH];
+	const char	*base = PS2_TexDir (ri.Cvar_Get ("basedir", ".", CVAR_NOSET)->string);
+	int			k;
+	unsigned	size;
+	const unsigned	*h;
+
+	for (k = 0 ; k < 2 && !p->base ; k++)
+	{
+		if (k == 0)
+			Com_sprintf (path, sizeof(path), "ps2/%s/ps2tex.bin", game);
+		else
+			Com_sprintf (path, sizeof(path), "%s%s%s/ps2tex.bin", base, base[0] ? "/" : "", game);
+		size = 0;
+		h = mx_vm_map_file (path, &size);
+		if (!h)
+			continue;
+		if (sizeof(ptex_entry_t) != 128 || size < 32 || h[0] != 0x58455450 /* "PTEX" */ || h[1] != 1
+			|| h[4] > size || h[3] + h[2] * sizeof(ptex_entry_t) > size)
+		{
+			ri.Con_Printf (PRINT_ALL, "%s: not a texture file of this version (make it again)\n", path);
+			mx_vm_unmap_file (h);
+			continue;
+		}
+		p->base = (const byte *)h, p->size = size, p->count = h[2];
+		p->index = (const ptex_entry_t *)(p->base + h[3]);
+		ri.Con_Printf (PRINT_ALL, "%u textures made for the PS2 in %s\n", p->count, path);
+	}
+}
+
+static const ptex_entry_t *PS2_TexFind (const char *name, const byte **base)
+{
+	char		lower[64];
+	int			i, k;
+	unsigned	lo, hi, mid;
+	cvar_t		*game;
+
+	if (!ptex_opened)
+	{
+		ptex_opened = 1;
+		game = ri.Cvar_Get ("game", "", CVAR_LATCH | CVAR_SERVERINFO);
+		if (game->string[0] && Q_stricmp (game->string, "baseq2"))
+			PS2_TexMap (&ptex[0], game->string);
+		PS2_TexMap (&ptex[1], "baseq2");
+	}
+	for (i = 0 ; name[i] && i < 63 ; i++)
+		lower[i] = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 'a' - 'A' : name[i];
+	lower[i] = 0;
+	if (name[i])
+		return NULL;
+	for (k = 0 ; k < 2 ; k++)
+	{
+		lo = 0, hi = ptex[k].count;
+		while (lo < hi)
+		{
+			int c;
+			mid = (lo + hi) / 2;
+			c = strcmp (ptex[k].index[mid].name, lower);
+			if (!c)
+			{
+				*base = ptex[k].base;
+				return &ptex[k].index[mid];
+			}
+			if (c < 0)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+	}
+	return NULL;
+}
+
+static image_t *PS2_LoadTex (char *name, imagetype_t type)
+{
+	const byte			*base;
+	const ptex_entry_t	*e = PS2_TexFind (name, &base);
+	image_t				*image;
+	const void			*level[7];
+	byte				clut[256][4];
+	int					i, mipmap;
+
+	if (!e || e->type != type || !e->levels || e->levels > 7)
+		return NULL;
+	for (i = 0 ; i < e->levels ; i++)
+		if (!e->off_level[i] || e->off_level[i] >= ptex[base == ptex[0].base ? 0 : 1].size)
+			return NULL;
+	// a free image_t, as GL_LoadPic
+	for (i = 0, image = gltextures ; i < numgltextures ; i++, image++)
+		if (!image->texnum)
+			break;
+	if (i == numgltextures)
+	{
+		if (numgltextures == MAX_GLTEXTURES)
+			ri.Sys_Error (ERR_DROP, "MAX_GLTEXTURES");
+		numgltextures++;
+	}
+	image = &gltextures[i];
+	strcpy (image->name, name);
+	image->registration_sequence = registration_sequence;
+	image->width = e->pic_w;
+	image->height = e->pic_h;
+	image->type = type;
+	image->scrap = false;
+	image->texnum = TEXNUM_IMAGES + (image - gltextures);
+	GL_Bind (image->texnum);
+	for (i = 0 ; i < e->levels ; i++)
+		level[i] = base + e->off_level[i];
+	if (e->off_clut)
+	{
+		// GL_LightScaleTexture: the intensity and the gamma (a mipmapped kind),
+		// the gamma alone (a scaled picture or sky), or nothing
+		const byte *c = base + e->off_clut;
+		for (i = 0 ; i < 256 ; i++)
+		{
+			int k;
+			for (k = 0 ; k < 3 ; k++)
+			{
+				int v = c[4*i+k];
+				if (e->flags & PTEX_LIGHT)
+					v = gammatable[intensitytable[v]];
+				else if (e->flags & PTEX_GAMMA)
+					v = gammatable[v];
+				clut[i][k] = v;
+			}
+			clut[i][3] = c[4*i+3];
+		}
+	}
+	mxgl_TexImageMapped (e->w, e->h, e->levels, level, e->off_clut ? (const unsigned char (*)[4])clut : NULL,
+		e->flags & PTEX_ALPHA);
+	mipmap = type != it_pic && type != it_sky;
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipmap ? gl_filter_min : gl_filter_max);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+	image->has_alpha = (e->flags & PTEX_ALPHA) != 0;
+	image->upload_width = e->w;
+	image->upload_height = e->h;
+	image->paletted = false;
+	// a picture as it is, at the top left of a larger texture
+	image->sl = 0;
+	image->sh = e->flags & PTEX_PADDED ? (float)e->pic_w / e->w : 1;
+	image->tl = 0;
+	image->th = e->flags & PTEX_PADDED ? (float)e->pic_h / e->h : 1;
+	ptex_found++;
+	return image;
+}
+#endif
+
 /*
 ===============
 GL_FindImage
@@ -1396,6 +1596,12 @@ image_t	*GL_FindImage (char *name, imagetype_t type)
 	}
 #endif
 
+#ifdef __PS2__
+	// made for the PS2 already (ps2tex.bin): nothing to load
+	image = PS2_LoadTex (name, type);
+	if (image)
+		return image;
+#endif
 	//
 	// load the pic from disk
 	//
