@@ -11,7 +11,7 @@ table `>> 3`, as the x86 assembly: id's `>> 11` mixed every 8-bit sound silent).
 `makefile.rhapsody`, so that `make` finds `Makefile`.
 
 ```
-make [FRAMES=n] [ARGS="+map base1"]    $(OUT)/quake2.elf (build/apps/quake2)
+make [FRAMES=n] [ARGS="+map base1"]    $(OUT)/quake2.elf (build/games/quake2)
 make run                               copies the retail baseq2/pak0..2 (Q2DATA) to
                                        build/pcsx2-test/baseq2 and runs it in PCSX2
 make pak                               build/pcsx2-test/baseq2/ps2snd.bin: the sounds as
